@@ -1,0 +1,94 @@
+## Release on tag: five binaries and SHA256SUMS attached to a GitHub Release,
+## then the composite action installs from that release on three systems.
+##
+## Tag vX.Y.Z and everything below happens. Nothing releases from a plain
+## push. ci.yml is the gate on every push; this builds what people download.
+##
+## It can also be started by hand. A run that is not on a tag tests and
+## builds, keeps the binaries as a workflow artifact, and publishes nothing.
+## That is the rehearsal: run it before the tag, because a tag is permanent.
+
+name: release
+
+on:
+   push:
+      ## VERSION TAGS ONLY, NOT A FLOATING MAJOR ALIAS.
+      ## 'v*' also matches a floating v1, and pushing that alias would run
+      ## the whole release again and publish a second Release named "v1".
+      ## 'v*.*.*' matches v1.0.0 and v1.0.1-rc1 and does not match v1.
+      tags: ['v*.*.*']
+   workflow_dispatch:
+
+## PER JOB, not workflow-wide. A workflow-level grant hands every job the
+## union of what any job needs.
+
+jobs:
+   binaries:
+      permissions:
+         contents: write     ## attach binaries to the release
+      runs-on: ubuntu-latest
+      steps:
+         - uses: actions/checkout@v4
+         - uses: actions/setup-go@v5
+           with:
+              go-version-file: go.mod
+         - name: test first - a tag is not a gate bypass
+           run: go test ./... -count=1 -race -timeout 300s
+         ## The ref goes through the environment, not into the script text.
+         ## A tag name is typed by whoever pushes it.
+         - name: build all five platforms
+           env:
+              REF_TYPE: ${{ github.ref_type }}
+              REF_NAME: ${{ github.ref_name }}
+           run: |
+              set -euo pipefail
+              if [ "$REF_TYPE" = tag ]; then
+                 ./build-nxrm-xfer --all --version "$REF_NAME"
+              else
+                 ./build-nxrm-xfer --all
+              fi
+         ## A release whose binary reports another version cannot be argued
+         ## about later. Run the one this runner can run and read what it
+         ## says, and check every file against the sums beside it.
+         - name: the binary must say what it is
+           env:
+              REF_TYPE: ${{ github.ref_type }}
+              REF_NAME: ${{ github.ref_name }}
+           run: |
+              set -euo pipefail
+              ( cd dist && sha256sum -c SHA256SUMS )
+              said="$(./dist/nxrm-xfer-linux-amd64 -v | head -1)"
+              echo "-INFO- $said"
+              if [ "$REF_TYPE" = tag ]; then
+                 case "$said" in
+                    *" $REF_NAME "*) echo "-PASS- the binary reports $REF_NAME" ;;
+                    *) echo "-ERROR- the binary does not report $REF_NAME" >&2
+                       exit 1 ;;
+                 esac
+              fi
+         - name: keep the binaries from a rehearsal
+           if: github.ref_type != 'tag'
+           uses: actions/upload-artifact@v4
+           with:
+              name: nxrm-xfer-rehearsal
+              path: dist/
+         - name: attach to the release
+           if: github.ref_type == 'tag'
+           uses: softprops/action-gh-release@v2
+           with:
+              files: |
+                 dist/nxrm-xfer-*
+                 dist/SHA256SUMS
+
+   ## PROVE THE PUBLISHED FILES, IN THE SAME RUN THAT PUBLISHED THEM.
+   ##
+   ## needs: binaries, so this starts only once the Release exists with its
+   ## files attached. It is called, not triggered: GitHub does not start a
+   ## workflow from an event made with the default token, and that token is
+   ## what publishes here.
+   selftest:
+      if: github.ref_type == 'tag'
+      needs: binaries
+      uses: ./.github/workflows/action-selftest.yml
+      permissions:
+         contents: read

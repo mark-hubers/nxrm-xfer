@@ -43,10 +43,17 @@ Or read it off the table:
 On a Mac, "Apple Silicon" is anything from late 2020 onward. `uname -m`
 says `arm64` for those and `x86_64` for Intel.
 
-### Build it
+### Download it
 
-Release binaries to download are not published yet. Until they are, build
-it. It needs Go and nothing else:
+Each release has the five binaries and a `SHA256SUMS` file:
+
+```
+https://github.com/mark-hubers/nxrm-xfer/releases/latest
+```
+
+### Or build it
+
+It needs Go and nothing else:
 
 ```bash
 git clone https://github.com/mark-hubers/nxrm-xfer

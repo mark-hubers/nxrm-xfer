@@ -11,12 +11,41 @@ The Unreleased section is what has landed on `main` since the last tag.
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-10
+
+The first release published from this repository, and the first tag in it.
+Earlier versions are listed below for the record and have no tag here.
+
+### Added
+- Release binaries. A tag builds the five binaries and `SHA256SUMS` and
+  attaches them to a GitHub Release.
+- **A short way to push: `push LOCAL REPO/PATH`.** What to send, then where,
+  like `pull REPO/PATH LOCAL` the other way round. `push LOCAL REPO` puts
+  the files at the top of the repository. The first word must be on this
+  machine and the second must not be, or it is refused with exit 2 and
+  nothing is uploaded. The three flags still work and mean the same.
+- **Flag names take any case, with one dash or two.** `-RepositoryName`,
+  `-repositoryname` and `--repository-name` are the same flag. Existing
+  scripts are unchanged. Repository names and paths are still exact.
+- `push -h`, `pull -h` and `find -h` start with how to call the command.
+- `-v` and `--version` are listed in the help, and point at `-CheckUpdate`.
+- More push examples in `-Examples` and the README: a dry run next to the
+  real push, one file, and `-Exclude`.
+
 ### Changed
 - The source is laid out the usual Go way: the command in `cmd/nxrm-xfer`,
   the documents in `docs/`. Build with `./build-nxrm-xfer`, or
   `go install github.com/mark-hubers/nxrm-xfer/cmd/nxrm-xfer@latest`.
+- The push help says what `-RepositoryPath` is: the folder inside the
+  repository. A folder sends what is in it and its own name is not added.
+- Nothing after a bare `--` is read as a flag. Before, a word after it
+  could still switch a flag such as `-Dryrun` off.
 
 ### Fixed
+- **maven2 pulls downloaded every file every time.** Nexus 3.97.2 sends the
+  MD5 of the bytes as the content ETag. Only a SHA1 ETag was read, so there
+  was no checksum to compare. Both are read now, and an unchanged file is
+  skipped again.
 - A request retried after a dropped connection lost its `Accept` header.
 - A SOCKS proxy with no warning callback set could panic.
 - A repository name with a character that needs escaping broke the maven2
@@ -32,40 +61,11 @@ The Unreleased section is what has landed on `main` since the last tag.
 - The container credential address must start with a slash, so it cannot
   point at another host.
 
-## [1.3.0] - 2026-12-10
-
-The same code as 1.2.3, tagged the day before. It adds features, so the
-number is a minor version. Use 1.3.0.
-
-### Added
-- **A short way to push: `push LOCAL REPO/PATH`.** What to send, then where,
-  like `pull REPO/PATH LOCAL` the other way round. `push LOCAL REPO` puts
-  the files at the top of the repository. The first word must be on this
-  machine and the second must not be, or it is refused with exit 2 and
-  nothing is uploaded. The three flags still work and mean the same.
-- **Flag names take any case, with one dash or two.** `-RepositoryName`,
-  `-repositoryname` and `--repository-name` are the same flag. Existing
-  scripts are unchanged. Repository names and paths are still exact.
-- `push -h`, `pull -h` and `find -h` start with how to call the command.
-- `-v` and `--version` are listed in the help, and point at `-CheckUpdate`.
-- More push examples in `-Examples` and the README: a dry run next to the
-  real push, one file, and `-Exclude`.
-
-### Changed
-- The push help says what `-RepositoryPath` is: the folder inside the
-  repository. A folder sends what is in it and its own name is not added.
-- Nothing after a bare `--` is read as a flag. Before, a word after it
-  could still switch a flag such as `-Dryrun` off.
-
-### Fixed
-- **maven2 pulls downloaded every file every time.** Nexus 3.97.2 sends the
-  MD5 of the bytes as the content ETag. Only a SHA1 ETag was read, so there
-  was no checksum to compare. Both are read now, and an unchanged file is
-  skipped again.
-
 ### Security
 - Built with Go 1.27.5. Go 1.27.2 has two known vulnerabilities the tool's
   code can reach, GO-2026-6859 in net/http and GO-2026-6809 in crypto/x509.
+- The Dockerfile builds with Go 1.27.5 too. It named `golang:1.25`, and
+  that image does not follow the toolchain line in `go.mod`.
 
 ## [1.2.3] - 2026-12-09
 

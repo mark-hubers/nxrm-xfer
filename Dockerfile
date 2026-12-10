@@ -8,7 +8,10 @@
 ## Multi-arch comes free: docker buildx sets TARGETARCH, and Go cross-compiles
 ## from it. One Dockerfile builds linux/amd64 and linux/arm64.
 
-FROM golang:1.25 AS build
+## The same Go as the toolchain line in go.mod. This image sets
+## GOTOOLCHAIN=local, so go.mod cannot move it: with golang:1.25 the binary
+## came out built with go1.25.14. Measured 2026-12-10. Change the two together.
+FROM golang:1.27.5 AS build
 ARG TARGETARCH
 ARG VERSION=dev
 WORKDIR /src

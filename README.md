@@ -17,7 +17,11 @@ only record of what actually changed.
 
 ## Get it
 
-Build it from source. It needs Go and nothing else: standard library only,
+Download the binary for your machine, and `SHA256SUMS` to check it against:
+
+     https://github.com/mark-hubers/nxrm-xfer/releases/latest
+
+Or build it from source. It needs Go and nothing else: standard library only,
 no modules to fetch.
 
      git clone https://github.com/mark-hubers/nxrm-xfer
@@ -25,9 +29,7 @@ no modules to fetch.
      ./build-nxrm-xfer             this platform, as ./nxrm-xfer here
      ./build-nxrm-xfer --all       all five into dist/, plus dist/SHA256SUMS
 
-Release binaries to download are not published yet.
-
-What `--all` builds, and which machine each is for:
+The five binaries, and which machine each is for:
 
      nxrm-xfer-darwin-arm64        Mac on Apple silicon
      nxrm-xfer-darwin-amd64        Mac on Intel
@@ -374,6 +376,10 @@ To see the real coverage number yourself:
      action-selftest.yml           on a change to action.yml: installs the
                                    action on ubuntu, windows and macos, with
                                    and without the gh CLI
+     release.yml                   on a tag vX.Y.Z: tests, builds the five
+                                   binaries, attaches them to a GitHub
+                                   Release, then installs from it on three
+                                   systems. Started by hand it tests and
+                                   builds and publishes nothing
 
-There is no release workflow here yet. `CHANGELOG.md` says what each version
-shipped.
+`CHANGELOG.md` says what each version shipped.
