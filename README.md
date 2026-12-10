@@ -21,6 +21,14 @@ Download the binary for your machine, and `SHA256SUMS` to check it against:
 
      https://github.com/mark-hubers/nxrm-xfer/releases/latest
 
+Or install it with Go:
+
+     go install github.com/mark-hubers/nxrm-xfer/cmd/nxrm-xfer@latest
+
+Or run the container image, built for linux/amd64 and linux/arm64:
+
+     docker run --rm ghcr.io/mark-hubers/nxrm-xfer:latest -v
+
 Or build it from source. It needs Go and nothing else: standard library only,
 no modules to fetch.
 
@@ -378,8 +386,9 @@ To see the real coverage number yourself:
                                    and without the gh CLI
      release.yml                   on a tag vX.Y.Z: tests, builds the five
                                    binaries, attaches them to a GitHub
-                                   Release, then installs from it on three
-                                   systems. Started by hand it tests and
-                                   builds and publishes nothing
+                                   Release, pushes the container image to
+                                   ghcr.io, then installs from the release
+                                   on three systems. Started by hand it
+                                   tests and builds and publishes nothing
 
 `CHANGELOG.md` says what each version shipped.

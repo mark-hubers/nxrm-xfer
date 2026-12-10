@@ -1,5 +1,6 @@
 ## Release on tag: five binaries and SHA256SUMS attached to a GitHub Release,
-## then the composite action installs from that release on three systems.
+## a container image for two platforms pushed to ghcr.io, and then the
+## composite action installs from that release on three systems.
 ##
 ## Tag vX.Y.Z and everything below happens. Nothing releases from a plain
 ## push. ci.yml is the gate on every push; this builds what people download.
@@ -79,6 +80,101 @@ jobs:
               files: |
                  dist/nxrm-xfer-*
                  dist/SHA256SUMS
+
+   ## THE CONTAINER IMAGE, linux/amd64 and linux/arm64, on ghcr.io.
+   ##
+   ## needs: binaries, so the tests have passed before anything is pushed.
+   ## On a rehearsal it builds both platforms and runs the image, and pushes
+   ## nothing.
+   container:
+      needs: binaries
+      permissions:
+         contents: read      ## read the tag it is building
+         packages: write     ## push the image to ghcr.io
+      runs-on: ubuntu-latest
+      steps:
+         - uses: actions/checkout@v4
+         - uses: docker/setup-qemu-action@v3
+         - uses: docker/setup-buildx-action@v3
+         - uses: docker/login-action@v3
+           if: github.ref_type == 'tag'
+           with:
+              registry: ghcr.io
+              username: ${{ github.actor }}
+              password: ${{ secrets.GITHUB_TOKEN }}
+         ## A PRERELEASE MUST NOT MOVE :latest. Semver spells a prerelease
+         ## with a hyphen: v1.0.1-rc1. A release version never has one.
+         ##
+         ## The ref goes through the environment, not into the script text.
+         - name: decide the tags and the stamp
+           id: stamp
+           env:
+              REF_TYPE: ${{ github.ref_type }}
+              REF_NAME: ${{ github.ref_name }}
+              REPO: ${{ github.repository }}
+           run: |
+              set -euo pipefail
+              built="$(git log -1 --format=%cd --date=format:%Y-%m-%d)"
+              if [ "$REF_TYPE" = tag ]; then
+                 version="$REF_NAME"
+                 tags="ghcr.io/${REPO}:${REF_NAME}"
+                 case "$REF_NAME" in
+                    *-*) echo "-INFO- ${REF_NAME} is a prerelease, so :latest is not moved" ;;
+                    *)   tags="${tags}"$'\n'"ghcr.io/${REPO}:latest"
+                         echo "-INFO- ${REF_NAME} is a release, so :latest moves to it" ;;
+                 esac
+              else
+                 version="$(git rev-parse --short HEAD)"
+                 tags="ghcr.io/${REPO}:rehearsal"
+                 echo "-INFO- a rehearsal: built and run, not pushed"
+              fi
+              {
+                 echo "version=${version}"
+                 echo "built=${built}"
+                 echo "tags<<NXRM_EOF"
+                 echo "$tags"
+                 echo "NXRM_EOF"
+              } >> "$GITHUB_OUTPUT"
+         ## Run the image before it is published. One platform, loaded into
+         ## the local daemon, because a two-platform build cannot be loaded.
+         - name: build the image for this runner
+           uses: docker/build-push-action@v6
+           with:
+              context: .
+              platforms: linux/amd64
+              load: true
+              build-args: |
+                 VERSION=${{ steps.stamp.outputs.version }}
+                 BUILT=${{ steps.stamp.outputs.built }}
+              tags: nxrm-xfer:check
+         - name: the image must say what it is
+           env:
+              WANT: ${{ steps.stamp.outputs.version }}
+           run: |
+              set -euo pipefail
+              said="$(docker run --rm nxrm-xfer:check -v | head -1)"
+              echo "-INFO- $said"
+              case "$said" in
+                 *" $WANT "*) echo "-PASS- the image reports $WANT" ;;
+                 *) echo "-ERROR- the image does not report $WANT" >&2
+                    exit 1 ;;
+              esac
+              docker run --rm nxrm-xfer:check -ExitCodes > /dev/null
+              echo "-PASS- the image runs a second command"
+         - name: build linux/amd64 + linux/arm64, and push on a tag
+           uses: docker/build-push-action@v6
+           with:
+              context: .
+              platforms: linux/amd64,linux/arm64
+              push: ${{ github.ref_type == 'tag' }}
+              build-args: |
+                 VERSION=${{ steps.stamp.outputs.version }}
+                 BUILT=${{ steps.stamp.outputs.built }}
+              labels: |
+                 org.opencontainers.image.source=https://github.com/${{ github.repository }}
+                 org.opencontainers.image.description=Moves files to and from Sonatype Nexus, and skips what already matches.
+                 org.opencontainers.image.licenses=Apache-2.0
+              tags: ${{ steps.stamp.outputs.tags }}
 
    ## PROVE THE PUBLISHED FILES, IN THE SAME RUN THAT PUBLISHED THEM.
    ##

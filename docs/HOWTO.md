@@ -51,6 +51,18 @@ Each release has the five binaries and a `SHA256SUMS` file:
 https://github.com/mark-hubers/nxrm-xfer/releases/latest
 ```
 
+### Or install it with Go
+
+```bash
+go install github.com/mark-hubers/nxrm-xfer/cmd/nxrm-xfer@latest
+```
+
+### Or run the container image
+
+```bash
+docker run --rm ghcr.io/mark-hubers/nxrm-xfer:latest -v
+```
+
 ### Or build it
 
 It needs Go and nothing else:

@@ -14,10 +14,13 @@
 FROM golang:1.27.5 AS build
 ARG TARGETARCH
 ARG VERSION=dev
+## The commit date, the same stamp build-nxrm-xfer gives a binary. Without it
+## the image reported its build date as "unknown".
+ARG BUILT=unknown
 WORKDIR /src
 COPY . .
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH \
-    go build -trimpath -ldflags "-s -w -X main.version=$VERSION" \
+    go build -trimpath -ldflags "-s -w -X main.version=$VERSION -X main.built=$BUILT" \
     -o /nxrm-xfer ./cmd/nxrm-xfer
 
 FROM gcr.io/distroless/static-debian12:nonroot

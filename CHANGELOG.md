@@ -11,6 +11,17 @@ The Unreleased section is what has landed on `main` since the last tag.
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-10
+
+### Added
+- A container image for linux/amd64 and linux/arm64, pushed to
+  `ghcr.io/mark-hubers/nxrm-xfer` on each release.
+
+### Fixed
+- A build made with `go install` reported its version as `dev (unknown)`.
+  It now reports the module version, such as `v1.3.1 (go install)`.
+- The container image reported its build date as `unknown`.
+
 ## [1.3.0] - 2026-12-10
 
 The first release published from this repository, and the first tag in it.
