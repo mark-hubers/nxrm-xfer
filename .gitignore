@@ -1,0 +1,34 @@
+## Built binaries. Produced by ./build-nxrm-xfer, never committed - they are
+## 6MB each, they change on every build, and they are reproducible from the
+## source beside them.
+/nxrm-xfer
+dist/
+
+## The old name. Kept so a stale binary from before the rename cannot come back.
+/nxrm
+
+## ANY suffixed build, because the name is not ours to predict. A review tool
+## built "nxrm-xfer-review" here on 2026-08-29 and a git add -A committed 10 MB
+## of Mach-O to main. An exact-name ignore list always lags whatever the next
+## tool decides to call its output.
+##
+## The negation matters: without it this pattern would swallow nxrm-xfer.md,
+## which is the reference document. Verified with git check-ignore.
+/nxrm-xfer-*
+!/nxrm-xfer-*.md
+
+## Where review tools put their working files. A review tool has now built a
+## 10 MB binary into this repository twice in one day, under two different
+## names - "nxrm-xfer-review" beside the source and ".scratch/nxrm-test". Its
+## wrapper says "-WARNING- working tree CHANGED", and that warning is the one
+## to read before any git add.
+##
+## The real defence is the CI step that rejects any TRACKED file which is a
+## compiled binary, because it checks what a file IS rather than what it is
+## called. This list only keeps them out of git status.
+.scratch/
+
+## Test-run droppings: a pull in a test that loses its -LocalTarget lands
+## its file in the package directory. The tests are fixed to always give
+## one; this is the backstop for the next test that forgets.
+*.jar

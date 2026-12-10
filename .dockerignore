@@ -1,0 +1,5 @@
+dist/
+nxrm-xfer
+*.exe
+export/
+.github/

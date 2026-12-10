@@ -1,0 +1,233 @@
+## The composite action, so other workflows use the tool with one line:
+##
+##    - uses: OWNER/nxrm-xfer@v1
+##      with:
+##         version: v1.2.3        # optional, defaults to latest release
+##
+##    - run: nxrm-xfer whoami -RepoServerUrl "$NEXUS_URL"
+##
+## It downloads the released binary for the runner's own OS and architecture,
+## verifies it against SHA256SUMS, and puts it on the PATH. No container pull,
+## so it works on any runner - including Windows, where the container route
+## does not.
+
+name: 'nxrm-xfer'
+description: 'Install the nxrm-xfer Nexus transfer tool onto the runner PATH'
+
+inputs:
+   version:
+      description: 'Release tag to install (v1.2.3). Empty means latest.'
+      required: false
+      default: ''
+
+runs:
+   using: composite
+   steps:
+      - name: install nxrm-xfer
+        ## The bash form serves linux and macos. Windows gets its own step
+        ## below: a real Windows fleet box (2026-08-26) had git but no bash
+        ## on the runner's PATH, so "shell: bash" failed before the first
+        ## line ran. One install path per OS, each proven by the selftest.
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+           set -euo pipefail
+           ## THE INPUT ARRIVES THROUGH THE ENVIRONMENT. IT IS NEVER
+           ## SUBSTITUTED INTO THIS SCRIPT'S TEXT.
+           ##
+           ## It used to assign the version expression directly, with a
+           ## shape-check below, and
+           ## the comment here claimed that check closed the hole. It did not.
+           ## GitHub substitutes the expression into the script TEXT before any
+           ## shell parses it, so with version = x"; touch /tmp/PROOF; echo "
+           ## the line became three commands. Measured 2026-08-29: the injected
+           ## command RAN, and then the validation rejected what was left of
+           ## the value. A guard placed after the damage is not a guard.
+           ##
+           ## The injection point is the ASSIGNMENT, not the value that ends up
+           ## in $VER. An env var is passed to the process, never parsed as
+           ## script, so there is nothing left to escape from. The shape-check
+           ## below is kept - it still refuses a nonsense tag - but it is no
+           ## longer what stands between this action and arbitrary execution.
+           REPO="${GITHUB_ACTION_REPOSITORY:-${NXRM_REPOSITORY}}"
+           VER="${NXRM_VERSION}"
+
+           ## STILL VALIDATED, as a shape check rather than a security control.
+           ## This action is the primary install path and is called from other
+           ## repositories, so the value is not always one a person typed.
+           ##
+           ## Do NOT write an empty expression in these comments to explain
+           ## that. GitHub evaluates expressions inside run blocks INCLUDING
+           ## in comment lines, and an empty one fails the whole action with
+           ## "An expression was expected" - which is how the comment
+           ## explaining injection broke the install path on 2026-08-29.
+           ##
+           ## A tag is a narrow shape. Anything outside it is refused rather
+           ## than sanitised: guessing what somebody meant by a version with
+           ## a semicolon in it is not a service worth offering.
+           ## EMPTY IS THE DEFAULT and means "latest" - the input declares
+           ## default: ''. Rejecting it broke every install that did not name
+           ## a version, which is most of them. Validate the shapes that are
+           ## actually accepted, not the ones a comment elsewhere describes.
+           case "$VER" in
+              ''|latest|v[0-9]*) : ;;
+              *) echo "-ERROR- version must be 'latest' or a v-prefixed tag, got: $VER" >&2
+                 exit 2 ;;
+           esac
+           case "$VER" in
+              *[!A-Za-z0-9.+_-]*) echo "-ERROR- version contains characters a tag cannot have: $VER" >&2
+                 exit 2 ;;
+           esac
+
+           ## gh is not promised on every runner image - some self-hosted
+           ## fleet makes no such promise, per the platform team. When gh is
+           ## absent, plain curl against the REST API does the same job with
+           ## the same token. Private repos need the ASSET endpoint with
+           ## Accept: application/octet-stream - the browser download URL
+           ## answers 404 there, which reads like a missing release.
+           api() {
+              curl -sfL \
+                 -H "Authorization: Bearer ${GH_TOKEN}" \
+                 -H "X-GitHub-Api-Version: 2022-11-28" \
+                 "$@"
+           }
+
+           if [ -z "$VER" ]; then
+              if command -v gh >/dev/null 2>&1; then
+                 VER="$(gh release view --repo "$REPO" --json tagName -q .tagName)"
+              else
+                 VER="$(api "https://api.github.com/repos/${REPO}/releases/latest" \
+                    | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1)"
+              fi
+              [ -n "$VER" ] || { echo "-ERROR- could not resolve the latest release of ${REPO}"; exit 1; }
+           fi
+
+           case "$(uname -s)" in
+              Linux)  OS=linux ;;
+              Darwin) OS=darwin ;;
+              MINGW*|MSYS*|CYGWIN*) OS=windows ;;
+              *) echo "-ERROR- unsupported OS $(uname -s)"; exit 1 ;;
+           esac
+           case "$(uname -m)" in
+              x86_64|amd64)  ARCH=amd64 ;;
+              aarch64|arm64) ARCH=arm64 ;;
+              *) echo "-ERROR- unsupported arch $(uname -m)"; exit 1 ;;
+           esac
+           BIN="nxrm-xfer-${OS}-${ARCH}"
+           [ "$OS" = windows ] && BIN="${BIN}.exe"
+
+           DEST="${RUNNER_TEMP}/nxrm-xfer-bin"
+           mkdir -p "$DEST"
+           if command -v gh >/dev/null 2>&1; then
+              gh release download "$VER" --repo "$REPO" --dir "$DEST" \
+                 --pattern "$BIN" --pattern SHA256SUMS
+           else
+              ## Resolve each asset's numeric id from the release JSON, then
+              ## fetch through the asset endpoint. The JSON is normalised to
+              ## one field per line FIRST, so this works identically on
+              ## pretty-printed and compact output - the pretty form is what
+              ## the API happens to return today, not a contract. Within an
+              ## asset object the id field precedes the name field, so the
+              ## id on the lines just above an exact-match name line is that
+              ## asset's own. The name match is a fixed string, not a regex,
+              ## so dots in binary names cannot overmatch.
+              REL_JSON="$(api "https://api.github.com/repos/${REPO}/releases/tags/${VER}" | tr ',{' '\n\n')"
+              for A in "$BIN" SHA256SUMS; do
+                 ID="$(printf '%s' "$REL_JSON" \
+                    | grep -F -B 6 "\"name\": \"${A}\"" \
+                    | sed -n 's/^ *"id": *\([0-9][0-9]*\).*/\1/p' | tail -1)"
+                 if [ -z "$ID" ]; then
+                    ID="$(printf '%s' "$REL_JSON" \
+                       | grep -F -B 6 "\"name\":\"${A}\"" \
+                       | sed -n 's/^ *"id": *\([0-9][0-9]*\).*/\1/p' | tail -1)"
+                 fi
+                 [ -n "$ID" ] || { echo "-ERROR- release ${VER} has no asset named ${A}"; exit 1; }
+                 api -H "Accept: application/octet-stream" \
+                    "https://api.github.com/repos/${REPO}/releases/assets/${ID}" \
+                    -o "${DEST}/${A}"
+              done
+           fi
+
+           ## Verify before trusting. The checksum file vouches for exactly
+           ## what the release build produced. macOS runners ship shasum, not
+           ## sha256sum - same check, different spelling.
+           if command -v sha256sum >/dev/null 2>&1; then
+              ( cd "$DEST" && grep " ${BIN}\$" SHA256SUMS | sha256sum -c - )
+           else
+              ( cd "$DEST" && grep " ${BIN}\$" SHA256SUMS | shasum -a 256 -c - )
+           fi
+
+           chmod +x "$DEST/$BIN"
+           mv "$DEST/$BIN" "$DEST/nxrm-xfer$([ "$OS" = windows ] && echo .exe)"
+           echo "$DEST" >> "$GITHUB_PATH"
+           echo "-PASS- nxrm-xfer $VER installed for ${OS}/${ARCH}"
+        env:
+           GH_TOKEN: ${{ github.token }}
+           ## Through the environment, never into the script text. See the
+           ## comment at the top of this step.
+           NXRM_VERSION: ${{ inputs.version }}
+           NXRM_REPOSITORY: ${{ github.repository }}
+
+      - name: install nxrm-xfer (windows)
+        ## No bash, no gh, no jq assumed - only what Windows itself ships.
+        ## The release JSON is parsed structurally, so the right asset id is
+        ## selected by exact name equality rather than text matching.
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+           $ErrorActionPreference = 'Stop'
+           # Through the environment, exactly as the bash path above. A
+           # single-quoted PowerShell string is no safer than a double-quoted
+           # bash one when GitHub substitutes into the script TEXT first: a
+           # value containing ' closes the string and the rest is code.
+           # Confirmed executable on this path too, 2026-08-29.
+           $repo = if ($env:GITHUB_ACTION_REPOSITORY) { $env:GITHUB_ACTION_REPOSITORY } else { $env:NXRM_REPOSITORY }
+           $ver  = $env:NXRM_VERSION
+           if ($null -eq $ver) { $ver = '' }
+
+           # Still validated, as a SHAPE check rather than a security control:
+           # the expression is substituted into this script before PowerShell
+           # parses it, and this action is called from other repositories.
+           if ($ver -ne '' -and $ver -ne 'latest' -and $ver -notmatch '^v[0-9][A-Za-z0-9.+_-]*$') {
+              Write-Error "version must be 'latest' or a v-prefixed tag, got: $ver"
+              exit 2
+           }
+           $hdr  = @{ Authorization = "Bearer $env:GH_TOKEN"; 'X-GitHub-Api-Version' = '2022-11-28' }
+
+           if (-not $ver) {
+              $ver = (Invoke-RestMethod -Headers $hdr -Uri "https://api.github.com/repos/$repo/releases/latest").tag_name
+           }
+           if (-not $ver) { throw "-ERROR- could not resolve the latest release of $repo" }
+           $rel = Invoke-RestMethod -Headers $hdr -Uri "https://api.github.com/repos/$repo/releases/tags/$ver"
+
+           $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'amd64' }
+           $bin  = "nxrm-xfer-windows-$arch.exe"
+           $dest = Join-Path $env:RUNNER_TEMP 'nxrm-xfer-bin'
+           New-Item -ItemType Directory -Force -Path $dest | Out-Null
+
+           foreach ($a in @($bin, 'SHA256SUMS')) {
+              $asset = $rel.assets | Where-Object { $_.name -eq $a }
+              if (-not $asset) { throw "-ERROR- release $ver has no asset named $a" }
+              ## Private repos serve bytes only through the asset endpoint
+              ## with an octet-stream Accept - the browser URL answers 404.
+              Invoke-WebRequest -Headers ($hdr + @{ Accept = 'application/octet-stream' }) `
+                 -Uri "https://api.github.com/repos/$repo/releases/assets/$($asset.id)" `
+                 -OutFile (Join-Path $dest $a) -UseBasicParsing
+           }
+
+           ## Verify before trusting, same rule as every other OS.
+           $line = Select-String -Path (Join-Path $dest 'SHA256SUMS') -SimpleMatch $bin
+           if (-not $line) { throw "-ERROR- SHA256SUMS carries no line for $bin" }
+           $want = ($line.Line -split '\s+')[0].ToLower()
+           $got  = (Get-FileHash -Algorithm SHA256 -Path (Join-Path $dest $bin)).Hash.ToLower()
+           if ($want -ne $got) { throw "-ERROR- checksum mismatch for ${bin}: want $want got $got" }
+
+           Move-Item -Force (Join-Path $dest $bin) (Join-Path $dest 'nxrm-xfer.exe')
+           Add-Content -Path $env:GITHUB_PATH -Value $dest
+           "-PASS- nxrm-xfer $ver installed for windows/$arch"
+        env:
+           GH_TOKEN: ${{ github.token }}
+           ## Same rule as the bash step: through the environment,
+           ## never into the script text.
+           NXRM_VERSION: ${{ inputs.version }}
+           NXRM_REPOSITORY: ${{ github.repository }}

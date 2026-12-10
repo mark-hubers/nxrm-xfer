@@ -1,0 +1,31 @@
+# The lint posture, chosen deliberately rather than inherited.
+#
+# The standard set (errcheck, govet, ineffassign, staticcheck, unused) plus
+# misspell. Everything errcheck would flag is either FIXED in code or listed
+# here with its reason - there is no blanket "ignore Close" and no per-file
+# silencing. If a new finding appears, the answer is a code change or a new
+# documented line here, never a nolint comment without a reason.
+#
+# CI pins the golangci-lint version (see ci.yml) so a new release of a linter
+# cannot turn a green repo red with no code change - the same lesson
+# staticcheck@latest taught this repo on 2026-08-26.
+version: "2"
+
+linters:
+  default: standard
+  enable:
+    - misspell
+  settings:
+    errcheck:
+      exclude-functions:
+        # Read-side body closes: the response has been consumed by the time
+        # these run, and there is no recovery path for a failed close on a
+        # read. WRITE-side file closes are NOT excluded - pull's .part close
+        # is explicitly checked in code, because a lost buffered write there
+        # would rename a short file past the checksum verify.
+        - (io.ReadCloser).Close
+        # Prints to stdout/stderr: help text, debug lines, result prose. A
+        # failed terminal write has no recovery and no caller to inform.
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln

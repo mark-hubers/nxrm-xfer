@@ -1,0 +1,81 @@
+## Proves the composite action actually installs the tool, on every runner OS.
+##
+## The action downloads a released binary, verifies it against SHA256SUMS, and
+## puts it on the PATH. Every one of those steps can rot independently of the
+## Go code - a renamed asset, a checksum tool missing on one OS, a bad .exe
+## suffix - and none of them are touched by ci.yml. This runs the real thing:
+## the action at HEAD installing the latest real release.
+##
+## Manual trigger, plus automatically after each release, so a release is not
+## called done until something has installed from it.
+
+name: action-selftest
+
+## READ-ONLY: this proves the composite action installs, and writes nothing.
+permissions:
+   contents: read
+
+on:
+   ## ALSO ON PRs THAT TOUCH THE ACTION.
+   ##
+   ## Until 2026-08-29 this ran only AFTER a release, so a change that broke
+   ## the composite action was discovered by consumers rather than by the PR
+   ## that broke it - and the action is the PRIMARY install path, used from
+   ## other repositories. The post-release run still happens and is still the
+   ## one that proves the published artifact; this is the cheaper gate that
+   ## stops a break reaching a release at all.
+   ##
+   ## Path-filtered so an unrelated PR does not pay for four runners.
+   pull_request:
+      paths:
+         - 'action.yml'
+         - '.github/workflows/action-selftest.yml'
+   workflow_dispatch:
+
+   ## CALLED BY release.yml, BECAUSE THE release TRIGGER NEVER FIRED.
+   ##
+   ## This used to carry `release: types: [published]` and it never once ran.
+   ## Measured 2026-08-29: every selftest run in this repository's history was
+   ## event=workflow_dispatch. Four of them, all by hand.
+   ##
+   ## GitHub does not start a workflow from an event created with the default
+   ## GITHUB_TOKEN - a recursion guard - and release.yml publishes with exactly
+   ## that. So the trigger was inert, while the README and the task record both
+   ## said the released binary was installed and executed on three operating
+   ## systems after every release. It was, four times, because somebody
+   ## remembered to press the button.
+   ##
+   ## workflow_call has no such guard: release.yml names this job as a
+   ## dependant, so it runs in the same run, in order, and a failure here fails
+   ## the release rather than being noticed later or not at all.
+   workflow_call:
+
+jobs:
+   install:
+      strategy:
+         fail-fast: false
+         matrix:
+            os: [ubuntu-latest, windows-latest, macos-latest]
+            hide_gh: [false]
+            include:
+               ## Some self-hosted runner images do not promise the gh CLI,
+               ## so the action carries a plain-curl path. A fallback nobody
+               ## runs is a fallback that does not work - this leg deletes gh
+               ## first, so the curl path is proven on every release rather
+               ## than discovered broken on the fleet.
+               - os: ubuntu-latest
+                 hide_gh: true
+      runs-on: ${{ matrix.os }}
+      steps:
+         - uses: actions/checkout@v4
+         - name: hide the gh CLI, to stand in for a runner image without it
+           if: matrix.hide_gh
+           shell: bash
+           run: |
+              sudo rm -f "$(command -v gh)"
+              command -v gh && { echo "-ERROR- gh is still reachable"; exit 1; } || echo "-PASS- gh hidden"
+         - name: install via the composite action
+           uses: ./
+         - name: prove the binary runs
+           shell: bash
+           run: nxrm-xfer -ExitCodes

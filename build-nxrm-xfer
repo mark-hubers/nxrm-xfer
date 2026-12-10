@@ -1,0 +1,193 @@
+#!/usr/bin/env bash
+#############################################################################################################
+#  Mark Hubers  -  github.com/mark-hubers/nxrm-xfer
+#
+#  build-nxrm-xfer   Build the nxrm-xfer binary, stamped, for one platform or all of them.
+#
+#      build-nxrm-xfer                 this machine, into ./nxrm-xfer
+#      build-nxrm-xfer --all           every supported platform, into ./dist
+#      build-nxrm-xfer --version 1.2   override the stamp
+#      build-nxrm-xfer --org FILE      burn one organisation's defaults into the binary
+#
+#  WHY --org
+#     A plain build has no default server: the user names one. A team that hands
+#     this tool to many people wants it to work with nothing to set up. --org
+#     reads KEY=VALUE lines and builds them in. See org.env.example for the keys.
+#     The file is READ, never run, and a key this script does not know is an
+#     error: a typo must not quietly produce a plain build.
+#
+#  WHY THE STAMP MATTERS
+#     A run that cannot say which build produced it is very hard to argue about
+#     later. "It worked last week" and "it is broken now" are the same sentence
+#     if nobody can tell whether the binary changed. The version goes into the
+#     -Debug1 header, so every diagnostic log carries it.
+#
+#     It is derived from git, not typed: a hand-typed version is wrong the first
+#     time someone forgets to change it.
+#
+#  Version: 1.0 Aug-2026 Hubers
+#############################################################################################################
+
+set -uo pipefail
+
+## -- Where the caller stood. The cd below would otherwise make a relative
+## -- --org path mean "relative to this script", which is not what was typed.
+START="$PWD"
+HERE="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$HERE" || exit 1
+
+MODE="one"
+VERSION=""
+ORG_FILE=""
+while [ $# -gt 0 ]; do
+   case "$1" in
+      --all)     MODE="all" ;;
+      ## -- A value that starts with a dash is the next option, not a version:
+      ## -- "--version --all" used to stamp the build "--all" and build one platform.
+      --version) shift; VERSION="${1:-}"
+                 case "$VERSION" in
+                    ''|-*) echo "   -ERROR-  --version needs a value"; exit 2 ;;
+                 esac ;;
+      --org)     shift; ORG_FILE="${1:-}"
+                 [ -n "$ORG_FILE" ] || { echo "   -ERROR-  --org needs a file"; exit 2; } ;;
+      -h|--help) sed -n '3,28p' "${BASH_SOURCE[0]}" | sed 's/^#\{0,1\} \{0,1\}//'; exit 0 ;;
+      *) printf '   -ERROR-  unknown option: %s\n' "$1"; exit 2 ;;
+   esac
+   shift
+done
+
+command -v go >/dev/null 2>&1 || { echo "   -ERROR-  go is not installed"; exit 1; }
+
+## -- Organisation defaults. Each key maps to one variable in orgdefaults.go
+## -- (defaultServer lives in main.go). The Go linker IGNORES a -X that names
+## -- a variable that does not exist, so a wrong name here would build a plain
+## -- binary and say nothing. TestOrgBuildCarriesEveryValue reads the org_set
+## -- lines below and fails if any of them names a variable that is not there.
+ORG_FLAGS=""
+ORG_SHOWN=""
+org_set() {
+   ORG_FLAGS="${ORG_FLAGS} -X main.${1}=${2}"
+   ORG_SHOWN="${ORG_SHOWN}$(printf '   org      %-20s %s' "$1" "${2:-(none)}")"$'\n'
+}
+
+load_org() {
+   local file="$1" line key val n=0
+   case "$file" in /*) ;; *) file="${START}/${file}" ;; esac
+   [ -f "$file" ] || { printf '   -ERROR-  --org file not found: %s\n' "$file"; exit 2; }
+   while IFS= read -r line || [ -n "$line" ]; do
+      n=$((n + 1))
+      line="${line%$'\r'}"
+      line="${line#"${line%%[![:space:]]*}"}"
+      case "$line" in ''|'#'*) continue ;; esac
+      case "$line" in
+         *=*) ;;
+         *) printf '   -ERROR-  %s line %d is not KEY=VALUE: %s\n' "$file" "$n" "$line"; exit 2 ;;
+      esac
+      key="${line%%=*}"
+      val="${line#*=}"
+      ## -- The value goes onto a linker command line. A URL, a repository name
+      ## -- and a path need none of these, so refuse them instead of quoting them.
+      case "$val" in
+         *[[:space:]\"\'\`\$\\]*)
+            printf '   -ERROR-  %s line %d: %s has a space, quote, $ or backslash in its value\n' "$file" "$n" "$key"; exit 2 ;;
+      esac
+      case "$key" in
+         SERVER)            org_set defaultServer       "$val" ;;
+         UPDATE_REPO)       org_set defaultUpdateRepo   "$val" ;;
+         UPDATE_PREFIX)
+            ## -- The repository name and this path are printed and used side by
+            ## -- side. With no slash, raw-hosted + tools/x reads raw-hostedtools/x.
+            case "$val" in
+               ''|/*) ;;
+               *) printf '   -ERROR-  %s line %d: UPDATE_PREFIX must start with /\n' "$file" "$n"; exit 2 ;;
+            esac
+            org_set defaultUpdatePrefix "$val" ;;
+         EXAMPLE_REPO)      org_set exampleRepo         "$val" ;;
+         EXAMPLE_DEV_REPO)  org_set exampleDevRepo      "$val" ;;
+         EXAMPLE_PROD_REPO) org_set exampleProdRepo     "$val" ;;
+         SOURCE_REPO)       org_set sourceRepo          "$val" ;;
+         OP_ACCOUNT)        org_set defaultOnePasswordAccount "$val" ;;
+         *) printf '   -ERROR-  %s line %d: unknown key %s\n' "$file" "$n" "$key"; exit 2 ;;
+      esac
+   done < "$file"
+   [ -n "$ORG_FLAGS" ] || { printf '   -ERROR-  %s sets nothing\n' "$file"; exit 2; }
+}
+[ -z "$ORG_FILE" ] || load_org "$ORG_FILE"
+
+## -- Derive the stamp from git. --dirty matters: a binary built from uncommitted
+## -- changes must not claim to be the commit it was nearly built from.
+if [ -z "$VERSION" ]; then
+   VERSION="$(git describe --tags --always --dirty 2>/dev/null)"
+   [ -z "$VERSION" ] && VERSION="untracked"
+fi
+
+## -- The version goes onto the same linker line as the organisation values, and
+## -- the linker splits that line on spaces. A version of
+## --    9.9 -X main.defaultServer=http://x
+## -- built that server into the binary. A git tag cannot hold a space, so this
+## -- only ever came from a typed --version, but it gets the same refusal.
+case "$VERSION" in
+   *[!A-Za-z0-9._+-]*)
+      printf '   -ERROR-  version may only contain letters, digits and . _ + -   got: %s\n' "$VERSION"; exit 2 ;;
+esac
+
+## -- Date comes from git too, not from the clock, so two builds of the same
+## -- commit produce identical binaries.
+BUILT="$(git log -1 --format=%cd --date=format:%Y-%m-%d 2>/dev/null || echo unknown)"
+LDFLAGS="-s -w -X main.version=${VERSION} -X main.built=${BUILT}${ORG_FLAGS}"
+
+build_one() {
+   local goos="$1" goarch="$2" out="$3"
+   GOOS="$goos" GOARCH="$goarch" CGO_ENABLED=0 \
+      go build -trimpath -ldflags "$LDFLAGS" -o "$out" ./cmd/nxrm-xfer || return 1
+   printf '   -PASS-   %-14s %s\n' "${goos}/${goarch}" "$out"
+}
+
+if [ "$MODE" = "one" ]; then
+   printf '   version  %s  (%s)\n' "$VERSION" "$BUILT"
+   printf '%s' "$ORG_SHOWN"
+   build_one "$(go env GOOS)" "$(go env GOARCH)" "./nxrm-xfer" || exit 1
+   ./nxrm-xfer -version 2>/dev/null || true
+   exit 0
+fi
+
+## -- The four that matter here: engineers on Mac (both chips), build boxes and
+## -- runners on Linux, and Windows because that is where the PowerShell ran.
+## -- Empty dist FIRST. Leftovers from an earlier build are worse than useless:
+## -- the SHA256SUMS glob picks them up, so the checksum file vouches for
+## -- binaries this build never produced. Found exactly that on Aug-22-2026,
+## -- with an nxrm-xfer.exe and an nxrm-arm64.exe from a hand-run go build.
+if ! rm -rf dist || ! mkdir -p dist; then
+   echo "   -ERROR-  could not empty and recreate dist/"; exit 1
+fi
+printf '   version  %s  (%s)\n' "$VERSION" "$BUILT"
+printf '%s' "$ORG_SHOWN"
+FAIL=0
+build_one darwin  arm64 "dist/nxrm-xfer-darwin-arm64"  || FAIL=1
+build_one darwin  amd64 "dist/nxrm-xfer-darwin-amd64"  || FAIL=1
+build_one linux   amd64 "dist/nxrm-xfer-linux-amd64"   || FAIL=1
+build_one linux   arm64 "dist/nxrm-xfer-linux-arm64"   || FAIL=1
+build_one windows amd64 "dist/nxrm-xfer-windows-amd64.exe" || FAIL=1
+
+## -- No checksum file for a partial dist. It used to be written and announced
+## -- with -PASS- BEFORE this check, so a run where every build failed still
+## -- printed "dist/SHA256SUMS written" over a file of zero bytes.
+if [ "$FAIL" != "0" ]; then
+   echo "   -ERROR-  a build failed: dist/ is incomplete and has no SHA256SUMS"; exit 1
+fi
+
+## -- Checksums beside the binaries. These get copied to build boxes by hand, and
+## -- "is this the one I built" is otherwise unanswerable.
+sum_dist() {
+   cd dist || return 1
+   if command -v shasum >/dev/null 2>&1; then
+      shasum -a 256 nxrm-* > SHA256SUMS
+   else
+      sha256sum nxrm-* > SHA256SUMS
+   fi
+}
+if ! ( sum_dist ) || [ ! -s dist/SHA256SUMS ]; then
+   rm -f dist/SHA256SUMS
+   echo "   -ERROR-  could not write dist/SHA256SUMS (needs shasum or sha256sum)"; exit 1
+fi
+printf '   -PASS-   dist/SHA256SUMS written\n'

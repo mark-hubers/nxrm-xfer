@@ -1,0 +1,341 @@
+## CI for the standalone nxrm-xfer repository.
+##
+## Same jobs as the in-monorepo workflow, written for this layout: the module
+## is the repo root, so there are no working-directory lines. -race runs on
+## Linux only - on Windows it needs a C toolchain, which turns a code-failure
+## signal into a runner-image one; the windows job exists to catch WINDOWS
+## problems (paths, separators, file locking), not races.
+
+name: ci
+
+## READ-ONLY. This workflow builds and tests; it publishes nothing.
+##
+## An internal repository's default token is NOT read-only, so leaving this
+## out granted write scopes to every job that never needed them. Stating it
+## costs two lines and removes the whole class.
+permissions:
+   contents: read
+
+on:
+   push:
+      branches: [main]
+   pull_request:
+
+jobs:
+   linux:
+      runs-on: ubuntu-latest
+      steps:
+         - uses: actions/checkout@v4
+         - uses: actions/setup-go@v5
+           with:
+              go-version-file: go.mod
+         ## gofmt runs FIRST because it is the cheapest thing that can be
+         ## wrong, and because nothing else here catches it: vet and
+         ## staticcheck both pass happily on unformatted code. Two files sat
+         ## unformatted on main from the v1.2.0 MD5->Hash rename, where
+         ## scripted edits changed the field-name widths and never re-aligned
+         ## them. Green CI said nothing.
+         ##
+         ## Linux only. Formatting is platform-independent, and the windows
+         ## job exists to catch WINDOWS problems; a second copy would just be
+         ## another thing to keep in step.
+         ##
+         ## The if/exit is not ceremony. `gofmt -l` EXITS 0 while listing the
+         ## offending files, so a bare `run: gofmt -l .` is a check that
+         ## cannot fail - it would read as coverage while providing none.
+         - name: gofmt
+           run: |
+              unformatted="$(gofmt -l .)"
+              if [ -n "$unformatted" ]; then
+                 echo "-ERROR- these files are not gofmt-clean:"
+                 echo "$unformatted"
+                 echo "-INFO- fix with: gofmt -w ."
+                 exit 1
+              fi
+         ## An EMPTY GitHub expression fails the whole action at load time
+         ## with "An expression was expected", and it is invisible to a YAML
+         ## parser: the file is perfectly valid YAML. It broke the composite
+         ## action - the primary install path - on 2026-08-29, in a COMMENT
+         ## that was explaining expression injection. Expressions are
+         ## evaluated inside run blocks including in comment lines.
+         ##
+         ## AND THIS CHECK KILLED CI FOR THREE COMMITS BY CONTAINING ONE.
+         ## The message below used to spell out an empty expression, backslash
+         ## escaped. A backslash is a BASH escape, and bash never got the
+         ## chance: GitHub scans the raw
+         ## run-block text first, saw an empty expression, and failed the whole
+         ## workflow at load time - zero jobs, no log, the run named after the
+         ## file path instead of "ci". The grep pattern on the next line
+         ## survives only because \$\{\{ breaks the literal ${ { sequence apart.
+         ## So: NEVER WRITE THE THREE CHARACTERS $ { { TOGETHER IN THIS FILE,
+         ## in a command or a comment. Build the string at runtime instead.
+         ## AND NO EXPRESSION AT ALL INSIDE A run-BLOCK COMMENT.
+         ##
+         ## The empty-expression check below was too narrow. It catches the
+         ## empty form and nothing else, so a comment written to EXPLAIN
+         ## injection - containing an expression with a literal ... inside it -
+         ## sailed past it and failed the whole action at load time on
+         ## 2026-08-29. Fifth time this class has bitten, third time in a
+         ## comment about itself.
+         ##
+         ## GitHub evaluates expressions inside run blocks INCLUDING comment
+         ## lines. A comment is not a comment to the template engine. So the
+         ## rule is simply: never write one there, valid or not.
+         - name: no GitHub expressions inside run-block comments
+           run: |
+              set -euo pipefail
+              python3 -c 'import yaml' 2>/dev/null \
+                 || python3 -m pip install --quiet --disable-pip-version-check pyyaml
+              python3 - <<'CHECK'
+              import yaml, glob, os, sys
+
+              def run_steps(node):
+                  if isinstance(node, dict):
+                      if isinstance(node.get('run'), str):
+                          yield node
+                      for v in node.values():
+                          yield from run_steps(v)
+                  elif isinstance(node, list):
+                      for v in node:
+                          yield from run_steps(v)
+
+              # BUILT AT RUNTIME, NEVER WRITTEN OUT.
+              #
+              # This check contained the literal sequence it looks for, and
+              # GitHub evaluated it - zero jobs, no log, the run named after
+              # the file path. SIXTH time this class bit, and this time it was
+              # the guard against it that carried the payload.
+              #
+              # A detector for a string cannot spell that string. Assemble it.
+              MARKER = '$' + '{' * 2
+
+              bad = 0
+              for path in sorted(glob.glob('.github/workflows/*.yml')) + ['action.yml']:
+                  if not os.path.exists(path):
+                      continue
+                  for step in run_steps(yaml.safe_load(open(path))):
+                      for n, line in enumerate(step['run'].splitlines(), 1):
+                          stripped = line.strip()
+                          if stripped.startswith('#') and MARKER in line:
+                              print(f"-ERROR- {path}: step {step.get('name')!r} line {n}")
+                              print(f"         {stripped[:78]}")
+                              bad += 1
+              if bad:
+                  print("-ERROR- an expression in a run-block comment is still EVALUATED,")
+                  print("-ERROR- and an invalid one fails the whole file at load time.")
+                  sys.exit(1)
+              print("-PASS- no expressions in run-block comments")
+              CHECK
+
+         - name: no empty GitHub expressions
+           run: |
+              if grep -rnE '\$\{\{ *\}\}' action.yml .github/workflows/ 2>/dev/null; then
+                 echo "-ERROR- the lines above hold an EMPTY GitHub expression." >&2
+                 echo "-ERROR- GitHub fails the whole file at load time: zero jobs," >&2
+                 echo "-ERROR- no log, and the run named after the file path." >&2
+                 exit 1
+              fi
+         ## A .gitignore is a list of names somebody thought of. On 2026-08-29 a
+         ## review tool built "nxrm-xfer-review" beside the source and a
+         ## git add -A put 10 MB of Mach-O on main - the ignore file covered
+         ## "nxrm-xfer" exactly, and the tool had picked its own name. Patterns
+         ## will always lag whatever the next tool calls its output, so this
+         ## checks WHAT A FILE IS rather than what it is called.
+         ## A run BLOCK IS NEVER SYNTAX-CHECKED UNTIL THE JOB RUNS IT.
+         ##
+         ## So a typo in a rarely-taken workflow sits there indefinitely, and a
+         ## typo in a common one is found by breaking the build. Both happened
+         ## on 2026-08-29: an empty GitHub expression took CI down for three
+         ## commits, and the fix for it was a bash syntax error that took it
+         ## down again. Neither was visible to yaml.safe_load - both files were
+         ## perfectly valid YAML.
+         ##
+         ## This extracts every bash run block from every workflow and from
+         ## action.yml and runs bash -n over it. It costs seconds and it closes
+         ## the class.
+         - name: shell syntax of every workflow run block
+           run: |
+              set -euo pipefail
+              ## Import first, install only if that fails. The runner image
+              ## ships PyYAML, and an unconditional pip install is refused
+              ## outright on an externally-managed Python (PEP 668) - which
+              ## would fail this step for a reason that has nothing to do with
+              ## the workflows it is checking.
+              python3 -c 'import yaml' 2>/dev/null \
+                 || python3 -m pip install --quiet --disable-pip-version-check pyyaml
+              python3 - <<'CHECK'
+              import glob, os, subprocess, sys, tempfile, yaml
+
+              def run_blocks(node):
+                  if isinstance(node, dict):
+                      if isinstance(node.get('run'), str):
+                          yield node
+                      for v in node.values():
+                          yield from run_blocks(v)
+                  elif isinstance(node, list):
+                      for v in node:
+                          yield from run_blocks(v)
+
+              checked = failed = 0
+              for path in sorted(glob.glob('.github/workflows/*.yml')) + ['action.yml']:
+                  if not os.path.exists(path):
+                      continue
+                  for step in run_blocks(yaml.safe_load(open(path))):
+                      # Only bash/sh. A powershell block is not ours to parse,
+                      # and pretending otherwise would report false failures.
+                      if str(step.get('shell', 'bash')) not in ('bash', 'sh'):
+                          continue
+                      checked += 1
+                      with tempfile.NamedTemporaryFile('w', suffix='.sh',
+                                                       delete=False) as fh:
+                          fh.write(step['run'])
+                          tmp = fh.name
+                      result = subprocess.run(['bash', '-n', tmp],
+                                              capture_output=True, text=True)
+                      os.unlink(tmp)
+                      if result.returncode:
+                          failed += 1
+                          name = step.get('name', '(unnamed step)')
+                          print(f"-ERROR- {path}: {name}")
+                          for line in result.stderr.strip().splitlines():
+                              print(f"         {line}")
+
+              print(f"-INFO- {checked} bash run-block(s) checked")
+              if failed:
+                  print(f"-ERROR- {failed} run-block(s) will not parse as shell")
+                  sys.exit(1)
+              # A pass that checked nothing is not a pass: it means the
+              # extraction broke and this step stopped protecting anything.
+              if checked == 0:
+                  print("-ERROR- no run blocks were found at all - the extraction is broken")
+                  sys.exit(1)
+              print("-PASS- every run block parses")
+              CHECK
+
+         - name: no compiled binaries in the tree
+           run: |
+              found=""
+              while IFS= read -r f; do
+                 case "$(file -b --mime-type "$f" 2>/dev/null)" in
+                    application/x-executable|application/x-mach-binary|\
+                    application/x-sharedlib|application/x-pie-executable|\
+                    application/vnd.microsoft.portable-executable)
+                       found="${found}${f}"$'\n' ;;
+                 esac
+              done < <(git ls-files)
+              if [ -n "$found" ]; then
+                 echo "-ERROR- compiled binaries are tracked in this repository:" >&2
+                 printf '%s' "$found" >&2
+                 echo "-INFO- git rm --cached the file, then add it to .gitignore" >&2
+                 exit 1
+              fi
+              echo "-PASS- no compiled binaries tracked"
+
+         - name: vet
+           run: go vet ./...
+         - name: staticcheck
+           run: |
+              go install honnef.co/go/tools/cmd/staticcheck@latest
+              staticcheck ./...
+
+         ## PINNED, unlike staticcheck above. golangci-lint is an aggregator,
+         ## so a new release can enable a new check in any of its linters and
+         ## turn a green repo red with no code change - the lesson
+         ## staticcheck@latest taught this repo on 2026-08-26, multiplied by
+         ## every linter in the bundle. The version moves when a person moves
+         ## it, alongside a run of the new version locally first.
+         ## Config: .golangci.yml - standard set + misspell, every errcheck
+         ## exclusion carrying its documented reason.
+         - name: golangci-lint (pinned)
+           run: |
+              go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
+              golangci-lint run ./...
+
+         ## Known-vulnerability scan against the Go vulndb. This tool has no
+         ## dependencies, so findings can only come from the standard library
+         ## - which is exactly the case worth catching: a stdlib CVE in
+         ## net/http or archive handling lands in the next Go release, and
+         ## this step is what says the currently pinned toolchain carries it.
+         ## govulncheck reports only vulnerabilities on REACHABLE call paths,
+         ## so a finding here is real, not noise.
+         ##
+         ## @latest ON PURPOSE, unlike golangci-lint above: new findings come
+         ## from the vulndb, which updates independently of the tool version,
+         ## so pinning the tool buys no stability - it only risks a scanner
+         ## too old to understand a newer toolchain. And this gate CANNOT
+         ## silently pass on no data: proven by execution on its very first
+         ## run (33700130269), which failed the build with 18 reachable
+         ## stdlib findings - the run that also proves the runner puts
+         ## go-installed binaries on PATH, same as staticcheck relies on.
+         - name: govulncheck
+           run: |
+              ## The Go the code builds with goes FIRST on PATH. setup-go
+              ## installs the version on go.mod's go line; the toolchain
+              ## line then swaps in a newer one, but only inside this
+              ## module. The scanner also runs go from outside it, gets the
+              ## older one, and then cannot type-check the newer standard
+              ## library: every file errors and nothing is scanned.
+              ## Reproduced with 1.25.5 first on PATH, 2026-12-09.
+              export PATH="$(go env GOROOT)/bin:$PATH"
+              go install golang.org/x/vuln/cmd/govulncheck@latest
+              govulncheck ./...
+
+         - name: test (race)
+           run: go test ./... -count=1 -race -timeout 300s
+
+         ## COVERAGE, MEASURED ON THE RIGHT PROCESS.
+         ##
+         ## Most of package main is tested through a separately compiled binary
+         ## driven over HTTP, and `go test -cover` cannot see a different
+         ## process: it reported 25.8% while the exit-code contract, the flag
+         ## parsing and the whole push/pull surface were all being exercised.
+         ## `go build -cover` instruments the binary itself and writes counters
+         ## to GOCOVERDIR, which main_test.go opts into when that variable is
+         ## set. Measured 2026-08-29: 26.1% -> 67.3% for the same tests.
+         ##
+         ## The gate is a RATCHET, not an aspiration. It is set just below the
+         ## number the suite actually achieves, so it catches a real drop
+         ## without failing honest work; raise it when the true figure rises.
+         ## A gate above what the suite reaches is a broken build nobody can
+         ## fix, and gets deleted rather than met.
+         - name: coverage (binary-instrumented, gated)
+           run: |
+              set -euo pipefail
+              MIN=60
+              COVDIR="$(mktemp -d)"
+              export GOCOVERDIR="$COVDIR"
+              go test ./... -count=1 -timeout 300s
+              go tool covdata percent -i="$COVDIR" | tee /tmp/cov.txt
+              pct="$(sed -n 's|.*mark-hubers/nxrm-xfer/cmd/nxrm-xfer[[:space:]]*coverage: \([0-9.]*\)%.*|\1|p' \
+                 /tmp/cov.txt | head -1)"
+              if [ -z "$pct" ]; then
+                 echo "-ERROR- could not read a coverage percentage - the gate" >&2
+                 echo "-ERROR- cannot silently pass just because parsing failed." >&2
+                 exit 1
+              fi
+              echo "-INFO- package main coverage: ${pct}% (minimum ${MIN}%)"
+              awk -v p="$pct" -v m="$MIN" 'BEGIN {
+                 if (p + 0 < m + 0) {
+                    printf "-ERROR- coverage %s%% is below the %s%% gate\n", p, m
+                    exit 1
+                 }
+                 printf "-PASS- coverage %s%% meets the %s%% gate\n", p, m
+              }'
+         - name: build all five binaries
+           run: ./build-nxrm-xfer --all
+         - uses: actions/upload-artifact@v4
+           with:
+              name: nxrm-xfer-binaries
+              path: dist/
+
+   windows:
+      runs-on: windows-latest
+      steps:
+         - uses: actions/checkout@v4
+         - uses: actions/setup-go@v5
+           with:
+              go-version-file: go.mod
+         - name: vet
+           run: go vet ./...
+         - name: test
+           run: go test ./... -count=1 -timeout 300s
