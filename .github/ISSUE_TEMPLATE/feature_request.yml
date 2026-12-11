@@ -1,0 +1,22 @@
+name: Feature request
+description: Something the tool does not do yet
+labels: [enhancement]
+body:
+   - type: textarea
+     id: problem
+     attributes:
+        label: What you are trying to do
+        description: The job, not the flag. What are you moving, from where, to where
+     validations:
+        required: true
+   - type: textarea
+     id: today
+     attributes:
+        label: What you do today
+        description: The command or workaround you use now, if there is one
+        render: text
+   - type: textarea
+     id: idea
+     attributes:
+        label: What would help
+        description: How you would like to call it

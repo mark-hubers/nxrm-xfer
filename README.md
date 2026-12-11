@@ -1,5 +1,10 @@
 # nxrm-xfer
 
+[![ci](https://github.com/mark-hubers/nxrm-xfer/actions/workflows/ci.yml/badge.svg)](https://github.com/mark-hubers/nxrm-xfer/actions/workflows/ci.yml)
+[![release](https://img.shields.io/github/v/release/mark-hubers/nxrm-xfer)](https://github.com/mark-hubers/nxrm-xfer/releases/latest)
+[![Go Reference](https://pkg.go.dev/badge/github.com/mark-hubers/nxrm-xfer.svg)](https://pkg.go.dev/github.com/mark-hubers/nxrm-xfer)
+[![license](https://img.shields.io/github/license/mark-hubers/nxrm-xfer)](LICENSE)
+
 Written by Mark Hubers.
 
 Moves files to and from Nexus, and decides when not to move them at all. It

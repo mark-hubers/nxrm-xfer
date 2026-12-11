@@ -1,0 +1,62 @@
+name: Bug report
+description: Something did the wrong thing, or failed when it should have worked
+labels: [bug]
+body:
+   - type: markdown
+     attributes:
+        value: |
+           A security problem does not go here. See SECURITY.md.
+
+           Leave real passwords, tokens and private host names out.
+   - type: input
+     id: version
+     attributes:
+        label: Version
+        description: The line that `nxrm-xfer -v` prints
+        placeholder: nxrm-xfer v1.3.1 (2026-12-10)
+     validations:
+        required: true
+   - type: input
+     id: system
+     attributes:
+        label: System
+        description: Operating system and CPU. Say if it ran in the container image
+        placeholder: Linux amd64, macOS arm64, Windows amd64
+     validations:
+        required: true
+   - type: input
+     id: nexus
+     attributes:
+        label: Nexus
+        description: The Nexus version, which `nxrm-xfer whoami` prints, and the repository format
+        placeholder: Nexus 3.97.2, raw hosted
+   - type: textarea
+     id: command
+     attributes:
+        label: The command
+        description: What you ran, as typed. Change the names if they are private
+        render: text
+     validations:
+        required: true
+   - type: textarea
+     id: happened
+     attributes:
+        label: What happened
+        description: The output and the exit code
+        render: text
+     validations:
+        required: true
+   - type: textarea
+     id: expected
+     attributes:
+        label: What you expected
+     validations:
+        required: true
+   - type: textarea
+     id: debug
+     attributes:
+        label: Debug output
+        description: |
+           Optional. Add -Debug1 to the command and paste what it prints.
+           Read it before you paste it. It shows server addresses and paths.
+        render: text
