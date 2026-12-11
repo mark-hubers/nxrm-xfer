@@ -340,15 +340,15 @@ func addCommon(fs *flag.FlagSet, c *commonFlags) {
 	// is the patience the schedule was chosen for.
 	fs.IntVar(&c.retries, "Retry", 4,
 		"total attempts on a transient failure. 1 disables retrying")
-	fs.DurationVar(&c.retryWait, "RetryWait", 0,
+	durationVar(fs, &c.retryWait, "RetryWait", 0,
 		"first wait before retrying, doubling each attempt")
-	fs.DurationVar(&c.retryMax, "RetryMaxWait", 30*time.Second,
+	durationVar(fs, &c.retryMax, "RetryMaxWait", 30*time.Second,
 		"cap on any single wait, including a server Retry-After")
 	fs.IntVar(&c.workers, "Concurrency", 1,
 		"how many files to transfer at once")
-	fs.DurationVar(&c.progressEvery, "ProgressEvery", time.Minute,
+	durationVar(fs, &c.progressEvery, "ProgressEvery", time.Minute,
 		"how often a long transfer prints a progress line. 0 turns it off")
-	fs.DurationVar(&c.stallAfter, "StallTimeout", 2*time.Minute,
+	durationVar(fs, &c.stallAfter, "StallTimeout", 2*time.Minute,
 		"give up when a transfer moves no bytes for this long. 0 waits forever")
 	fs.StringVar(&c.profile, "Profile", "",
 		"named section in .nxrm-xfer.conf to take defaults from")

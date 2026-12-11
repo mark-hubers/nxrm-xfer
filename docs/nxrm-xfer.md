@@ -424,6 +424,16 @@ as a literal folder) builds its skip-check HEAD against a path the server
 spells differently, so the skip misses and the file uploads again. The
 standard slash layout is not affected.
 
+Known limit: on raw and yum, a recursive pull or find trusts the search
+index for the list of files. If Nexus has indexed only some of the files
+under a folder, which happens just after an upload, the list comes back
+short and looks complete. The pull then fetches fewer files than exist and
+reports success. An empty list is checked a second way. A short one cannot
+be told from a full one. When the count matters, check it against what was
+pushed, or run the pull again a minute later: it skips what it has and
+fetches what the index has caught up on. maven2 is not affected, because it
+reads the folder listing and not the index.
+
 
 ## Promotion and tagging
 
@@ -434,6 +444,9 @@ standard slash layout is not affected.
      nxrm-xfer tag unapply release-7.4.1 -Repository staging -Group /com/example/thing/7.4.1
      nxrm-xfer tag delete  release-7.4.1
 
+Both need Nexus Repository Pro. Staging and tagging are Pro features.
+`nxrm-xfer whoami` prints the edition when the server discloses it.
+
 Promotion MOVES components between repositories without uploading them again.
 The artifact that was tested is byte for byte the artifact that ships, which
 is the reason to promote rather than rebuild.
@@ -443,7 +456,7 @@ this tag", which is a different job.
 
 Nexus's search index can lag a fresh upload, so promote re-asks an empty
 match for up to `-IndexWait` (default 60s; 0 does not wait) before saying
-nothing matched. `tag apply` and `tag unapply` always wait 60s.
+nothing matched. A time takes a unit: `-IndexWait 90s`, not `-IndexWait 90`. `tag apply` and `tag unapply` always wait 60s.
 
 `-Filter key=value` reaches format-specific search keys. It may not set a key
 that has its own flag - repository, group, name, version, tag, format - which

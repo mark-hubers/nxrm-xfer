@@ -56,6 +56,11 @@ Windows the file can be renamed to `nxrm-xfer.exe`. The name is yours.
 It works with Nexus raw, yum and maven2 repositories. Nexus 3.81 and newer
 parse URLs strictly (Jetty 12), and the tool cleans the URL to match.
 
+It is not built or tested for docker, npm or the other formats. `promote`
+and `tag` need Nexus Repository Pro, because staging and tagging are Pro
+features. push, pull and find do not use Pro features, but so far they have
+only been tested against Pro.
+
 
 ## Point it at your Nexus
 
@@ -348,6 +353,12 @@ the first 404 of a read, with a warning saying what to put in your config.
 
 When Nexus does not answer, the tool says so within about 25 seconds and
 names the address that did not answer. Section 10 of `docs/HOWTO.md` has the rest.
+
+One known limit to plan for: just after an upload, a recursive pull from a
+raw or yum repository can fetch fewer files than exist and still report
+success, because Nexus has not finished indexing them. Run it again a minute
+later, or check the count. `docs/nxrm-xfer.md` has the details under "How
+lookups work".
 
 
 ## Working on it

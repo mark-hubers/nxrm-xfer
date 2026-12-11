@@ -181,7 +181,8 @@ func runPromote(ctx context.Context, args []string) error {
 	addCommon(fs, &c)
 	addFilters(fs, &f)
 	to := fs.String("To", "", "destination repository")
-	indexWait := fs.Duration("IndexWait", indexSettleWindow,
+	indexWait := new(time.Duration)
+	durationVar(fs, indexWait, "IndexWait", indexSettleWindow,
 		"how long to let Nexus's search index catch up before believing a zero match, and before giving up on confirming the move")
 	// OPT-IN, not default-on, and that is a deliberate retreat.
 	//

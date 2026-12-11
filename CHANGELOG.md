@@ -11,6 +11,16 @@ The Unreleased section is what has landed on `main` since the last tag.
 
 ## [Unreleased]
 
+### Changed
+- A time typed with no unit, such as `-IndexWait 5`, is refused with the
+  reason: it needs a unit, `5s` or `5m`. It said only "parse error". The
+  help for each time flag names the unit.
+- The README says what the tool is not for, and that `promote` and `tag`
+  need Nexus Repository Pro.
+- The README and the reference describe a known limit: just after an
+  upload, a recursive pull from raw or yum can fetch fewer files than exist
+  and report success.
+
 ## [1.3.1] - 2026-12-10
 
 ### Added
