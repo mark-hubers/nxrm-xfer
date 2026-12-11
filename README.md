@@ -1,6 +1,6 @@
 # nxrm-xfer
 
-By Mark Hubers. Contact in AUTHORS.
+Written by Mark Hubers.
 
 Moves files to and from Nexus, and decides when not to move them at all. It
 hashes both ends and skips what already matches. That saves the VPN, and it
