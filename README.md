@@ -35,6 +35,10 @@ Only a file that really differs from the last build gets a new date.
 Then the date in Nexus answers the question that matters: when did this
 file actually change?
 
+One limit. The skip depends on the build giving the same bytes for the same
+source. A build that stamps the time or a build number inside the binary
+makes a different file every run, and a different file is pushed every run.
+
 
 ## What it does
 
