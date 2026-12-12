@@ -15,7 +15,9 @@ The Unreleased section is what has landed on `main` since the last tag.
 - A time typed with no unit, such as `-IndexWait 5`, is refused with the
   reason: it needs a unit, `5s` or `5m`. It said only "parse error". The
   help for each time flag names the unit.
-- The README opens with what the tool does: folder trees in both
+- The README opens with why the tool was written: a nightly build that
+  changed nothing should not give every file in Nexus a new date.
+- The README then says what the tool does: folder trees in both
   directions, what is checked, and how that compares with curl.
 - The README says what the tool is not for, and that `promote` and `tag`
   need Nexus Repository Pro.

@@ -20,6 +20,22 @@ only record of what actually changed.
 | `nxrm-xfer -AiHelp` | the operating contract for automation and AI agents |
 
 
+## Why it was written: the nightly build
+
+A nightly build or a CI job often produces the same binary it produced the
+run before. Nothing changed. Most tools, curl included, push it anyway.
+
+Nexus records when a file was last pushed, not when it last changed. So
+after every run, every file looks new. The date stops telling you anything.
+
+This tool compares checksums first. A file that is byte for byte the same as
+the one in Nexus is not pushed, and its date in Nexus stays where it was.
+Only a file that really differs from the last build gets a new date.
+
+Then the date in Nexus answers the question that matters: when did this
+file actually change?
+
+
 ## What it does
 
 It moves one file or a whole folder tree, in either direction:
@@ -53,6 +69,7 @@ The rest ends up in a script around it.
 |---|---|---|
 | A folder tree | A loop you write | `-Recurse` |
 | A file that did not change | Uploaded again | Skipped |
+| The date on a file in Nexus | New on every run | Changes only when the file does |
 | Was the upload intact? | Not checked | Checksum read back from Nexus |
 | A download cut off halfway | A short file under the real name | Stays a `.part` file |
 | What would this do? | No preview | `-Dryrun` |
