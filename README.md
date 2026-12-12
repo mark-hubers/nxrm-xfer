@@ -20,6 +20,45 @@ only record of what actually changed.
 | `nxrm-xfer -AiHelp` | the operating contract for automation and AI agents |
 
 
+## What it does
+
+It moves one file or a whole folder tree, in either direction:
+
+     nxrm-xfer push ./build raw-hosted/team/app/1.4 -Recurse
+     nxrm-xfer pull raw-hosted/team/app/1.4 ./deploy -Recurse
+
+The folder layout is kept. Run either command again and only the files that
+changed move.
+
+| It does | How |
+|---|---|
+| Skips what is already there | Compares checksums on both ends before moving anything |
+| Checks an upload | Reads the checksum back from Nexus afterwards. A mismatch is exit 4 |
+| Protects a download | Writes to a `.part` file and renames it only after the checksum matches |
+| Shows before it acts | `-Dryrun` lists what would move and moves nothing |
+| Leaves files out | `-Exclude "*.log"` |
+| Moves several at once | `-Concurrency 4` |
+| Survives a bad link | Retries a dropped connection, and gives up on a transfer that stalls |
+| Answers "is it there?" | `find` exits 0 for found and 6 for not there |
+| Moves a release forward | `promote` and `tag`, on Nexus Repository Pro |
+| Fits a pipeline | `-Json` output, and exit codes a script can test |
+| Keeps a password out of scripts | Reads it from the environment, 1Password or AWS Secrets Manager |
+
+### Compared with curl
+
+curl is the usual way to move a file to Nexus, and for one file it is fine.
+The rest ends up in a script around it.
+
+| | curl | nxrm-xfer |
+|---|---|---|
+| A folder tree | A loop you write | `-Recurse` |
+| A file that did not change | Uploaded again | Skipped |
+| Was the upload intact? | Not checked | Checksum read back from Nexus |
+| A download cut off halfway | A short file under the real name | Stays a `.part` file |
+| What would this do? | No preview | `-Dryrun` |
+| A dropped connection | Retried only if you add `--retry` | Retried by default |
+
+
 ## Get it
 
 Download the binary for your machine, and `SHA256SUMS` to check it against:
